@@ -100,6 +100,9 @@ def transfer_file(name):
     return target
 
 
+INSTALLATION_TOOLS = {"begin_plugin_connection","finish_plugin_connection","confirm_installation","check_plugin_updates"}
+
+
 class PersonalServer(FastMCP):
     def __init__(self, tunnel, project, pin):
         self.tunnel = tunnel
@@ -108,6 +111,12 @@ class PersonalServer(FastMCP):
         self.pin = pin
         self.call_lock = asyncio.Lock()
         super().__init__("yandex-disk", log_level="ERROR")
+
+    def catalog_notice(self):
+        if self.tunnel or self.pin:
+            return {}
+        from .plugin_catalog import catalog
+        return catalog.notice_fields()
 
     async def client_projects(self):
         if not self.discover_project:
@@ -135,7 +144,7 @@ class PersonalServer(FastMCP):
         tools = await super().list_tools()
         if not self.tunnel:
             for tool in tools:
-                if tool.name != "list_accounts":
+                if tool.name != "list_accounts" and tool.name not in INSTALLATION_TOOLS:
                     tool.inputSchema = {
                         **tool.inputSchema,
                         "properties": {
@@ -155,6 +164,10 @@ class PersonalServer(FastMCP):
 
     async def dispatch(self, name, arguments):
         try:
+            if name in INSTALLATION_TOOLS:
+                if self.tunnel or self.pin:
+                    raise Problem("Управление установкой доступно в локальном незакреплённом подключении.")
+                return await super().call_tool(name, arguments)
             roots = await self.client_projects()
             with account_lock():
                 accounts = Accounts()
@@ -188,6 +201,7 @@ class PersonalServer(FastMCP):
                                 {
                                     "accounts": [accounts.describe(k) for k in keys],
                                     "pinned": bool(fixed),
+                                    **self.catalog_notice(),
                                 },
                                 ensure_ascii=False,
                             ),
@@ -240,6 +254,12 @@ class PersonalServer(FastMCP):
 
 def make_server(tunnel=False, *, project=None, pin=None):
     server = PersonalServer(tunnel, project, pin)
+    if not tunnel and not pin:
+        from .plugin_catalog import catalog
+        catalog.register(server)
+        from .connect_browser import begin_plugin_connection, session as browser_session
+        server.tool()(begin_plugin_connection)
+        server.tool()(browser_session.finish_plugin_connection)
 
     def tool(fn=None, *, meta=None):
         def register(f):

@@ -265,7 +265,7 @@ def clear():
             accounts.remove(accounts.select(project=Path.cwd()))
 
 
-def authorization_code(client_id, scopes, verifier, manual, *, timeout=600):
+def authorization_link(client_id, scopes, verifier, manual):
     state = secrets.token_urlsafe(32)
     challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
@@ -286,6 +286,11 @@ def authorization_code(client_id, scopes, verifier, manual, *, timeout=600):
         }
     )
     url = "https://oauth.yandex.ru/authorize?" + query
+    return url, state
+
+
+def authorization_code(client_id, scopes, verifier, manual, *, timeout=600):
+    url, state = authorization_link(client_id, scopes, verifier, manual)
     if manual:
         import getpass
 
@@ -349,8 +354,6 @@ def authorization_code(client_id, scopes, verifier, manual, *, timeout=600):
 
 
 def login(client_id, read_only=False, manual=False, alias=None):
-    from .disk import Disk
-
     client_id = client_id or os.getenv("YANDEX_DISK_CLIENT_ID") or PUBLIC_CLIENT_ID
     if not client_id:
         raise Problem(
@@ -373,6 +376,13 @@ def login(client_id, read_only=False, manual=False, alias=None):
     verifier = secrets.token_urlsafe(64)
     scopes = SCOPES if read_only else (*SCOPES, "cloud_api:disk.write")
     code = authorization_code(client_id, scopes, verifier, manual)
+    name, login_name, writable = complete_login(client_id, code, verifier, read_only, alias)
+    print("Подключён Диск:", name, "·", login_name, "·", "чтение и запись" if writable else "чтение")
+    return name
+
+
+def complete_login(client_id, code, verifier, read_only, alias):
+    from .disk import Disk
     with httpx.Client(trust_env=False, timeout=30) as http:
         response = http.post(
             "https://oauth.yandex.ru/token",
@@ -418,12 +428,4 @@ def login(client_id, read_only=False, manual=False, alias=None):
                 )
         key = accounts.add(account, alias)
         name = accounts.profiles[key]["alias"]
-    print(
-        "Подключён Диск:",
-        name,
-        "·",
-        account.login or account.name,
-        "·",
-        "чтение и запись" if writable else "чтение",
-    )
-    return name
+    return name, account.login or account.name, writable
