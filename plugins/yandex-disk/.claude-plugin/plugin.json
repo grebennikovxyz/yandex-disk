@@ -1,6 +1,6 @@
 {
   "name": "yandex-disk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Поиск, чтение и правка файлов на личном Яндекс Диске через локальный MCP-сервер.",
   "author": {
     "name": "Anton @grebennikov.xyz",

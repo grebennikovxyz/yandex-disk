@@ -328,6 +328,10 @@ def main():
                     print(json.dumps(result, ensure_ascii=False))
         elif args.action in {"serve", "serve-web"}:
             from .server import make_server
+            if args.action == "serve":
+                from .plugin_catalog import catalog
+                catalog.record_launch((account.DATA / "accounts.json").exists())
+                catalog.background()
 
             pin = None
             if args.account:
@@ -341,7 +345,19 @@ def main():
         elif args.action == "login":
             account.login(args.client_id, args.read_only, args.manual_code, args.name)
         elif args.action == "connect":
-            connect_window(args.client_id)
+            from .connect_browser import begin_plugin_connection, session
+            import webbrowser
+            print("Инструкция:", session.catalog.guide)
+            webbrowser.open(session.catalog.guide)
+            read_only = input("Разрешить запись на Диск? [да/нет] ").strip().lower() != "да"
+            result = begin_plugin_connection(args.client_id or "", read_only)
+            if result["status"] == "desktop_oauth":
+                account.login(args.client_id, read_only=read_only)
+            else:
+                import getpass
+                print("Персональная ссылка:", result["url"])
+                webbrowser.open(result["url"])
+                print(session.finish_plugin_connection(getpass.getpass("Код GP1 из формы: ").strip())["status"])
         elif args.action == "web-setup":
             with account.account_lock():
                 catalog = account.Accounts()
